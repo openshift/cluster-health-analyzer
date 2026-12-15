@@ -12,6 +12,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
+
+	"github.com/openshift/cluster-health-analyzer/pkg/common"
 )
 
 type authHeader string
@@ -26,6 +28,7 @@ type MCPHealthServer struct {
 	addr          string
 	tlsCertFile   string
 	tlsKeyFile    string
+	tlsCurves     []tls.CurveID
 	tokenReviewer *TokenReviewer
 }
 
@@ -39,6 +42,7 @@ type MCPHealthServerCfg struct {
 
 	TLSCertFile string
 	TLSKeyFile  string
+	TLSGroups   []string
 
 	// DisableAuthForTesting skips TokenReview validation.
 	// Only intended for local development.
@@ -47,6 +51,11 @@ type MCPHealthServerCfg struct {
 
 // NewMCPHealthServer returns an instance of the MCPHealthServer
 func NewMCPHealthServer(cfg MCPHealthServerCfg) (*MCPHealthServer, error) {
+	curves, err := common.TLSCurvePreferences(cfg.TLSGroups)
+	if err != nil {
+		return nil, err
+	}
+
 	impl := mcp.Implementation{
 		Name:    cfg.Name,
 		Version: cfg.Version,
@@ -79,6 +88,7 @@ func NewMCPHealthServer(cfg MCPHealthServerCfg) (*MCPHealthServer, error) {
 		addr:          cfg.Url,
 		tlsCertFile:   cfg.TLSCertFile,
 		tlsKeyFile:    cfg.TLSKeyFile,
+		tlsCurves:     curves,
 		tokenReviewer: reviewer,
 	}, nil
 }
@@ -124,7 +134,8 @@ func (m *MCPHealthServer) Start() error {
 			Addr:    m.addr,
 			Handler: h,
 			TLSConfig: &tls.Config{
-				MinVersion: tls.VersionTLS12,
+				MinVersion:       tls.VersionTLS12,
+				CurvePreferences: m.tlsCurves,
 			},
 		}
 		return tlsServer.ListenAndServeTLS(m.tlsCertFile, m.tlsKeyFile)
