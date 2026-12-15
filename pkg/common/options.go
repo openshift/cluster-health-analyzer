@@ -17,6 +17,7 @@ type Options struct {
 
 	TLSMinVersion   string
 	TLSCipherSuites []string
+	TLSGroups       []string
 
 	// Disable components health evaluation
 	DisableComponentsHealth bool
@@ -46,6 +47,8 @@ func (o *Options) Flags() *pflag.FlagSet {
 		"Minimum TLS version supported. Value must be one of: VersionTLS12, VersionTLS13")
 	fs.StringSliceVar(&o.TLSCipherSuites, "tls-cipher-suites", nil,
 		"Comma-separated list of cipher suites for the server. If omitted, the default secure cipher suites will be used")
+	fs.StringSliceVar(&o.TLSGroups, "tls-curves", nil,
+		"Comma-separated list of TLS named groups for the server. If omitted, the default groups will be used")
 
 	fs.BoolVar(&o.DisableComponentsHealth, "disable-components-health", o.DisableComponentsHealth,
 		"Flag to disable components health evaluation based on alerts and kube-health evaluation")

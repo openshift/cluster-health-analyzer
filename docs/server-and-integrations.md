@@ -68,7 +68,8 @@ TLS setup mirrors the Prometheus client: reads service account token and CA cert
 The server uses `k8s.io/apiserver` (`GenericAPIServer`) for auth and TLS:
 
 - **Auth delegation**: `operatorv1alpha1.DelegatedAuthentication` and `DelegatedAuthorization` delegate to the cluster's kube-apiserver in production builds. A development-only bypass is available only with the `testonly` Go build tag.
-- **TLS**: configurable via `--tls-cert-file`, `--tls-private-key-file`, `--tls-min-version` (default `VersionTLS12`, supports `VersionTLS13`), `--tls-cipher-suites`
+- **TLS**: configurable via `--tls-cert-file`, `--tls-private-key-file`, `--tls-min-version` (default `VersionTLS12`, supports `VersionTLS13`), `--tls-cipher-suites`, and `--tls-curves`
+- **TLS named groups**: `serve` and `mcp` accept a comma-separated list such as `--tls-curves=secp256r1,secp384r1`. Omitting the flag preserves the default TLS groups without changing the minimum TLS version or cipher suites.
 - **Client CA**: intentionally NOT set on `servingInfo.ClientCA` — the CA is read from the `kube-system/extension-apiserver-authentication` ConfigMap instead
 - **HTTP/2 disabled**: `serving.ToServerConfig()` is called with `false` for HTTP/2
 

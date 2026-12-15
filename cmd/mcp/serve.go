@@ -19,6 +19,7 @@ var (
 	alertManagerURL string
 	tlsCertFile     string
 	tlsKeyFile      string
+	tlsGroups       []string
 )
 
 var (
@@ -65,6 +66,8 @@ func init() {
 	MCPCmd.Flags().StringVar(&alertManagerURL, "alertmanager-url", "", "URL of the AlertManager server")
 	MCPCmd.Flags().StringVar(&tlsCertFile, "tls-cert-file", "", "Path to the TLS certificate file")
 	MCPCmd.Flags().StringVar(&tlsKeyFile, "tls-private-key-file", "", "Path to the TLS private key file")
+	MCPCmd.Flags().StringSliceVar(&tlsGroups, "tls-curves", nil,
+		"Comma-separated list of TLS named groups for the server. If omitted, the default groups will be used")
 	addTestOnlyFlags(MCPCmd.Flags())
 }
 
@@ -77,6 +80,7 @@ func newMCPHealthServerConfig() mcp.MCPHealthServerCfg {
 		AlertManagerURL:       alertManagerURL,
 		TLSCertFile:           tlsCertFile,
 		TLSKeyFile:            tlsKeyFile,
+		TLSGroups:             tlsGroups,
 		DisableAuthForTesting: disableAuthForTestingEnabled(),
 	}
 }

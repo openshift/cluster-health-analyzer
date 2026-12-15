@@ -3,6 +3,7 @@ package serve
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -101,21 +102,38 @@ func buildServerConfig(o common.Options) (*genericapiserver.Config, error) {
 	// We will be serving out own `/metrics` endpoint.
 	serverConfig.EnableMetrics = false
 
+	if err := applyTLSOptions(serverConfig.SecureServing, o); err != nil {
+		return nil, errors.Join(err, serverConfig.SecureServing.Listener.Close())
+	}
+
+	return serverConfig, nil
+}
+
+func applyTLSOptions(secureServing *genericapiserver.SecureServingInfo, o common.Options) error {
+	curves, err := common.TLSCurvePreferences(o.TLSGroups)
+	if err != nil {
+		return err
+	}
+
 	minVersion, err := tlsVersion(o.TLSMinVersion)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	serverConfig.SecureServing.MinTLSVersion = minVersion
+	secureServing.MinTLSVersion = minVersion
 
 	if len(o.TLSCipherSuites) > 0 {
 		cipherSuites, err := tlsCipherSuites(o.TLSCipherSuites)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		serverConfig.SecureServing.CipherSuites = cipherSuites
+		secureServing.CipherSuites = cipherSuites
 	}
 
-	return serverConfig, nil
+	if len(curves) > 0 {
+		secureServing.CurvePreferences = curves
+	}
+
+	return nil
 }
 
 // buildEnabledAuthenticationConfig creates the production authentication
