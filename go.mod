@@ -5,7 +5,7 @@ go 1.26.10
 require (
 	github.com/go-openapi/runtime v0.33.6
 	github.com/go-openapi/strfmt v0.27.5
-	github.com/google/jsonschema-go v0.4.3
+	github.com/google/jsonschema-go v0.4.4
 	github.com/google/uuid v1.6.0
 	github.com/modelcontextprotocol/go-sdk v1.9.0
 	github.com/onsi/ginkgo/v2 v2.36.0
