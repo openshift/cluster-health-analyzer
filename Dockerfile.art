@@ -15,7 +15,8 @@ ENV GOARCH=${TARGETARCH}
 ENV CGO_ENABLED=1
 ENV GOFLAGS=-mod=readonly
 ENV GOEXPERIMENT=strictfipsruntime
-RUN go build -tags strictfipsruntime -o /bin/cluster-health-analyzer
+ENV GOFIPS140=certified
+RUN go build -tags strictfipsruntime,no_openssl -o /bin/cluster-health-analyzer
 
 # ART/Doozer handles base image pinning
 FROM registry.redhat.io/ubi9/ubi-minimal:latest
