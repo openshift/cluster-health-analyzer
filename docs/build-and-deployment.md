@@ -23,7 +23,7 @@
 The Makefile follows a convention of short, composable targets:
 
 - **`make build`**: compiles to `bin/cluster-health-analyzer`
-- **`make run`**: runs `go run -tags testonly ./main.go serve --disable-auth-for-testing` — requires `make proxy` running in another terminal. The `testonly` tag is required for this development-only auth bypass and is not used for production builds.
+- **`make run`**: runs `go run -tags testonly ./main.go serve --disable-auth-for-testing` — requires `make proxy` running in another terminal. For incident detection, follow the [local startup procedure](incident-rules-config-map.md#namespace-selection) with an explicit kubeconfig instead. The `testonly` tag is required for this development-only auth bypass and is not used for production builds.
 - **`make run-mcp`**: runs `go run -tags testonly ./main.go mcp --disable-auth-for-testing`. The `testonly` tag is required for this development-only auth bypass and is not used for production builds.
 - **`make proxy`**: calls `hack/listen-thanos.sh` to port-forward thanos-querier
 - **`make lint`**: runs `golangci-lint` (auto-installs via `hack/install-golangci-lint.sh` if missing)
@@ -47,7 +47,7 @@ Both produce a `ubi9/ubi-minimal` runtime image running as non-root user `65532:
 
 ### Kubernetes Manifests
 
-Backend manifests (`manifests/backend/`) are numbered for apply ordering:
+Backend manifests (`manifests/backend/`) include:
 1. **01_namespace.yaml**: creates `openshift-cluster-health-analyzer` namespace with `openshift.io/cluster-monitoring: "true"` label (required for cluster-monitoring-operator scraping)
 2. **02_service_account.yaml**: creates SA with `cluster-monitoring-view`, `system:auth-delegator`, and custom `cluster-alerts-view` ClusterRole bindings — grants access to Thanos metrics, Alertmanager API, nodes, clusteroperators, kubevirts, machineconfigpools
 3. **03_configmap.yaml**: `components-config` ConfigMap with `components.yaml` — external configuration for `kube-health` component tree (control-plane nodes, capacity alerts, operators, addons like kubevirt)
@@ -55,6 +55,13 @@ Backend manifests (`manifests/backend/`) are numbered for apply ordering:
 5. **05_deployment.yaml**: single-replica Deployment with TLS cert mounts, PROM_URL and ALERTMANAGER_URL env vars, port 8443
 6. **06_service_monitor.yaml**: ServiceMonitor scraping metrics every 30s over mTLS
 7. **07_service.yaml**: ClusterIP Service on port 8443 with `serving-cert-secret-name` annotation for auto-provisioned TLS
+
+Incident detection also needs these backend resources:
+
+- [09_incident_rule_defaults.yaml](../manifests/backend/09_incident_rule_defaults.yaml) defines `cluster-health-analyzer-default-rules` in `openshift-cluster-health-analyzer`. Both the required defaults and optional `cluster-health-analyzer-custom-rules` ConfigMap use the `rules.yaml` data key.
+- [10_incident_rule_rbac.yaml](../manifests/backend/10_incident_rule_rbac.yaml) defines the `cluster-health-analyzer-rules` ClusterRole and a RoleBinding in `openshift-cluster-health-analyzer`. The binding grants the `cluster-health-analyzer-thanos-querier` service account `get`, `list` and `watch` access, restricted to the two rules ConfigMap names in that namespace only. The ClusterRole kind is required for the `metadata.name` field selector used by name-restricted list/watch.
+
+File numbering does not guarantee readiness. Ensure permissions and valid defaults in the [selected namespace](incident-rules-config-map.md#namespace-selection) are available before the watcher synchronizes at startup.
 
 MCP manifests (`manifests/mcp/`) deploy a separate pod in `openshift-cluster-observability-operator` namespace, listening on port 8085, using the `mcp` subcommand.
 

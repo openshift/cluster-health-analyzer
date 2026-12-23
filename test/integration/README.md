@@ -92,6 +92,8 @@ make test-integration-long
 CHA_IMAGE=quay.io/example/cluster-health-analyzer:ci make test-integration-long
 ```
 
+The target runs all `long` specs, including the [rules-reload lifecycle](#rules-reload-lifecycle), which temporarily replaces the custom rules ConfigMap.
+
 The target:
 
 1. Installs `yq` if missing and compiles the suite.
@@ -131,7 +133,7 @@ Unlike the self-contained target, direct execution does not build or deploy:
 ```bash
 THANOS_URL=http://127.0.0.1:9095 \
 go run github.com/onsi/ginkgo/v2/ginkgo -v \
-  --label-filter=long --timeout=2h ./test/integration/tests
+  --label-filter='long && grouping' --timeout=2h ./test/integration/tests
 ```
 
 The five `long`/`grouping` specs run serially in declaration order, with 40 minutes
@@ -214,6 +216,39 @@ prevent cleanup. Recover old/interrupted runs manually:
 oc delete prometheusrule -n openshift-monitoring -l test-type=incident-grouping-long
 ```
 
+## Rules-reload lifecycle
+
+Run only against a dedicated existing CHA installation with valid defaults,
+non-notifying routing for `ChaRrld.*` alerts, and a refresh interval of at most
+one minute. `NAMESPACE` must also be the watched rules namespace for this spec;
+it does not support a different `INCIDENT_RULES_NAMESPACE`.
+If a custom ConfigMap exists, confirm CHA has adopted it before starting. The
+spec validates the saved rules before making changes and fails if they are
+invalid: restoring an invalid ConfigMap would leave the test rules active.
+
+```bash
+NAMESPACE=YOUR-DEDICATED-CHA-NAMESPACE \
+THANOS_URL=http://127.0.0.1:9095 \
+go run github.com/onsi/ginkgo/v2/ginkgo -v \
+  --label-filter=rules-reload --timeout=60m ./test/integration/tests
+```
+
+The spec groups A/B, excludes C, and keeps E in a separate group. After removing
+exclusions, a previously excluded but not-yet-firing D must join E; A/B/C/E must
+retain their IDs. Stable old IDs alone do not count as adoption. The two-minute
+waits allow informer/processing propagation but are not the adoption assertion.
+
+The test saves a re-applicable custom ConfigMap manifest without server metadata,
+then registers restoration separately from alert cleanup. A cleanup assertion
+failure must not prevent restoration. Originally absent custom ConfigMaps are
+removed, not replaced by defaults. A killed process can bypass all cleanup, so
+keep an independent backup before a lifecycle run and inspect it afterwards.
+Restoring configuration does not erase the generated incident history.
+
+See the [authoritative configuration lifecycle table](../../docs/incident-rules-config-map.md#runtime)
+for the distinction between invalid updates and deletion. This scenario never
+modifies the operator-owned defaults ConfigMap.
+
 ## Deployment/crashloop test lifecycle
 
 Unlike grouping specs, these tests leave timestamp-named resources for inspection.
@@ -230,8 +265,11 @@ oc delete deployment,prometheusrule -l test-type=stress -n openshift-monitoring
 # Validate fixtures and, if promtool is installed, evaluate all time windows.
 go test ./test/integration/fixtures -run TestGroupingRuleFixtures -v
 
-# Check cleanup queries with a simulated loader.
-go test ./test/integration/framework -run TestHasGroupingData -v
+# Check cleanup queries and restore manifests without a cluster.
+go test ./test/integration/framework -v
+
+# Validate the reload scenario's ConfigMap and alert manifests without running Ginkgo.
+go test ./test/integration/tests -run '^TestRulesReload' -v
 
 # Compile without invoking BeforeSuite or contacting a cluster.
 go test ./test/integration/... -run '^$'

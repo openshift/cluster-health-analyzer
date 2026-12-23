@@ -32,21 +32,15 @@ Unmatched alerts fall through to `"Others"/"Others"`. Component ranks are assign
 
 The `GroupsCollection` groups alerts into incidents based on time proximity and label similarity. Each alert gets a `group_id` (UUID) label.
 
-**Matching strategy** (hierarchical, from tightest to fuzziest):
-- **Distance 0 (exact)**: all labels match — direct re-identification of the same alert across processing iterations
-- **Distance 1 (subset)**: matches on `namespace`, `alertname`, `service`, `job`, `container`
-- **Distance 2 (fuzzy)**: matches on individual `alertname` or `namespace` labels separately. Certain alerts are excluded from fuzzy matching: `Watchdog` and `AlertmanagerReceiversNotConfigured`
+[Incident rules](incident-rules-config-map.md#ranking-eligible-candidates) rank eligible candidates by lower numeric priority, lexical rule name, strategy order, then smaller signed time distance. The [shipped defaults](../manifests/backend/09_incident_rule_defaults.yaml) use these strategies in order (`within` / `from`):
 
-**Time windows** for matching:
-- Fuzzy matches (`distance >= 1`): up to 24 hours
-- Direct matches (`distance == 0`): up to 5 days
-- Pure time-based grouping (no label match): up to 15 minutes
+1. Full-label `exact`: `24h` / `end`
+2. `allOf` (`namespace`, `alertname`, `service`, `job`, `container`): `24h` / `start`
+3. `anyOf` (`alertname`, `namespace`): `24h` / `start`, excluding `Watchdog` and `AlertmanagerReceiversNotConfigured` in `openshift-monitoring` only for this strategy
+4. Time-only: `15m` / `start`
+5. Full-label `exact`: `120h` / `end`
 
-**Watchdog handling**: if a Watchdog alert appears in a batch, no shared root group is created — this prevents unrelated alerts from being grouped together just because they started at the same time (e.g., after a restart or data outage).
-
-**Group ID preservation across restarts**: `UpdateGroupUUIDs()` loads previous `cluster_health_components_map` metrics and matches current groups against them using `previousIncidentsMatcher`, reassigning UUIDs so incidents keep their identity.
-
-**Group pruning**: `PruneGroups()` removes stale groups — direct matches after 5 days, fuzzy matches after 24 hours.
+These defaults need not reproduce legacy groupings. On [restart](incident-rules-config-map.md#restart-and-identity-recovery), CHA recovers assignments where possible before replay and then reconciles IDs with `UpdateGroupUUIDs()`. [Matcher retention](incident-rules-config-map.md#retention-and-pruning) is separate from the matching window.
 
 ### Component Health Evaluation
 
@@ -71,7 +65,7 @@ Source labels on exported metrics are prefixed with `src_` (e.g., `src_alertname
 
 - **Matcher order matters.** The `coreMatchers` and `workloadMatchers` arrays in `mappings.go` are position-ordered — position determines component rank via `BuildComponentRanks()`. Adding a component at the wrong position changes all subsequent ranks.
 - **Unrecognized severity defaults to Warning.** `ParseHealthValue()` treats any unknown string as `Warning`, not as healthy. This is intentional but can mask typos in severity labels.
-- **Watchdog alerts prevent group creation.** If a batch contains a Watchdog alert, alerts in that batch don't get a shared root group. This is by design (prevents restart-induced false grouping) but means Watchdog alerts always get their own isolated group.
+- **[Watchdog safeguard](incident-rules-config-map.md#watchdog-safeguard).** Only an unmatched `Watchdog` in `openshift-monitoring` suppresses new time-only matchers for the unmatched set. A Watchdog that already matched does not trigger this check. Label matching remains available. On reload or recovery, CHA instead skips temporal matchers for each incident containing such a Watchdog member.
 - **Silence evaluation uses intersection matching.** `isAlertSilenced()` uses `LabelsIntersectionMatcher` — a silence on `{alertname=X, namespace=Y}` silences `{alertname=X, namespace=Y, severity=Z}` because the intersection matches, even though the alert has extra labels.
 - **`processor` and `healthProcessor` are two separate processing loops** that run concurrently. The `processor` (in `pkg/processor/`) handles alert-to-component mapping and incident grouping. The `healthProcessor` (in `pkg/health/`) handles YAML-configured component tree evaluation. Both can be independently disabled via `--disable-incidents` and `--disable-components-health` flags.
 - **Exponential backoff on processing errors.** The main `processor.Run()` uses `wait.ExponentialBackoffWithContext` with `Steps: 4` (1 initial attempt + 3 retries at 1s/1.5s/2.25s delays) before resuming the periodic interval.

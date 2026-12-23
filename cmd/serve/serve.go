@@ -1,7 +1,7 @@
 package serve
 
 import (
-	"log"
+	"fmt"
 	"log/slog"
 	"os"
 	"strconv"
@@ -23,16 +23,16 @@ func newServeCmd() *cobra.Command {
 		Use:   "serve",
 		Short: "Start the server",
 		Long:  "Start the server to expose the metrics for the health analyzer",
-		Run: func(cmd *cobra.Command, args []string) {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			interval := time.Duration(float64(opts.RefreshInterval) * float64(time.Second))
 			apiServer, err := buildServer(opts)
 			if err != nil {
-				log.Fatal("Error building a server", err)
+				return fmt.Errorf("failed to build a server: %w", err)
 			}
 
 			slog.Info("Parameters", "refresh-interval", interval, "prom-url", opts.PromURL, "alertmanager-url", opts.AlertManagerURL)
 
-			server.StartServer(interval, apiServer, opts)
+			return server.StartServer(interval, apiServer, opts)
 		},
 	}
 	cmd.Flags().AddFlagSet(opts.Flags())
