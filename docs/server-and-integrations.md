@@ -21,11 +21,12 @@
 
 `StartServer()` in `pkg/server/server.go` is the main entry point after the Cobra command runs:
 
-1. If `--disable-components-health` is not set: loads component config YAML from `defaultComponentsConfigPath` (`/etc/config/components.yaml`), creates `healthProcessor`, starts it
-2. If `--disable-incidents` is not set: creates `processor` with Thanos URL and Alertmanager URL, initializes `GroupsCollection` with 4-day lookback (`historyLookback`), starts it
-3. Registers 6 `MetricSet` instances with a new `prometheus.Registry`
-4. Mounts `promhttp.HandlerFor(reg)` at `/metrics`
-5. Calls `server.Start(ctx)` which blocks
+1. Unless `--disable-incidents` is set, starts the incident rules watcher before either processor. Missing or invalid defaults (including null exclusion label values) stop startup before the server accepts requests. See [startup validation](incident-rules-config-map.md#startup).
+2. Unless `--disable-components-health` is set, loads the component config YAML (default `/etc/config/components.yaml`) and starts `healthProcessor`.
+3. If incidents are enabled, creates `processor` with the Thanos and Alertmanager URLs and the watcher's rules snapshot source, initializes `GroupsCollection` from seven days of history, then starts processing.
+4. Registers 6 `MetricSet` instances with a new `prometheus.Registry`.
+5. Mounts `promhttp.HandlerFor(reg)` at `/metrics`.
+6. Calls `server.Start(ctx)`, which blocks.
 
 Both processors run as concurrent goroutines. Either can be independently disabled via CLI flags.
 
@@ -79,7 +80,7 @@ Default options are populated from environment variables: `REFRESH_INTERVAL` (de
 - **Service account paths are hardcoded.** Both `pkg/prom/client.go` and `pkg/alertmanager/loader.go` read token from `/var/run/secrets/kubernetes.io/serviceaccount/token` and CA from `/var/run/secrets/kubernetes.io/serviceaccount/service-ca.crt`. These paths only exist inside a Kubernetes pod with a mounted service account.
 - **MetricSet labels are dynamic.** `collector.go` creates `prometheus.Desc` per `Collect()` call because the label set varies per metric. This means Prometheus's `Describe()` only returns a single generic descriptor — tools expecting static label schemas may show warnings.
 - **Test-only self-signed TLS**: when the authentication bypass is enabled in a `testonly` build, `serving.ToServerConfig()` generates self-signed TLS certificates. In auth-enabled configurations, `--tls-cert-file` and `--tls-private-key-file` supply the serving certificate and key; the production deployment mounts both from the service-ca-provisioned secret.
-- **History lookback is 4 days, not configurable.** `historyLookback` in `server.go` is a constant (4 * 24h). On startup, the processor queries Thanos for this range to rebuild the groups collection. Long outages beyond 4 days will lose group continuity.
+- **The seven-day lookback is not an ID guarantee.** `historyLookback` uses `processor.MaxRuleWindow` (`7 * 24h`). At startup, two Thanos range queries fetch `ALERTS` and `cluster_health_components_map` at one-minute steps. CHA correlates full alert labels with projected mappings, replays alerts in start-time order, then runs legacy UUID reconciliation. [Assignment recovery](incident-rules-config-map.md#restart-and-identity-recovery) depends on recent samples and unambiguous mappings, not the incident's age.
 - **Both Prometheus and Alertmanager clients share the same TLS pattern** (duplicated `createCertPool()` and `readTokenFromFile()` functions). Changes to TLS handling must be applied in both packages.
 - **`RangeVector.Expand()` is dead code.** The dense `Matrix` conversion exists but is unused — the codebase switched to interval-based processing. It's kept explicitly for possible future use.
 - **HTTP/2 is disabled** in the server config. This is intentional and passed as `false` to `serving.ToServerConfig()`.
